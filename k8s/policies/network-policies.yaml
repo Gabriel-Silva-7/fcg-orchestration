@@ -1,0 +1,73 @@
+# Source template only (placeholder ${NAMESPACE}); not wired into render.py.
+# Ingress-only: nenhuma regra de egress, então DNS e saída não são afetados.
+# Tráfego de probes do kubelet e de `kubectl port-forward` não passa por estas
+# regras na maioria dos CNIs. Exige CNI que aplique NetworkPolicy.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: default-deny-ingress
+  namespace: ${NAMESPACE}
+spec:
+  podSelector: {}
+  policyTypes: [Ingress]
+---
+# PostgreSQL: somente as quatro APIs.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: postgres-from-apis
+  namespace: ${NAMESPACE}
+spec:
+  podSelector:
+    matchLabels: {app: postgres}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [users, catalog, payments, notifications]}
+      ports:
+        - {protocol: TCP, port: 5432}
+---
+# RabbitMQ: AMQP para as APIs de eventos; Management só para o Job de topologia.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: rabbitmq-from-apis-and-bootstrap
+  namespace: ${NAMESPACE}
+spec:
+  podSelector:
+    matchLabels: {app: rabbitmq}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [users, catalog, payments, notifications]}
+      ports:
+        - {protocol: TCP, port: 5672}
+    - from:
+        - podSelector:
+            matchLabels: {app: rabbitmq-bootstrap}
+      ports:
+        - {protocol: TCP, port: 15672}
+---
+# APIs: HTTP 8080 apenas do Pod de diagnóstico (e de um futuro gateway, se
+# receber o label app=gateway). Usuários externos entram por port-forward/ingress.
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata:
+  name: apis-from-diagnostic-and-gateway
+  namespace: ${NAMESPACE}
+spec:
+  podSelector:
+    matchExpressions:
+      - {key: app, operator: In, values: [users, catalog, payments, notifications]}
+  policyTypes: [Ingress]
+  ingress:
+    - from:
+        - podSelector:
+            matchExpressions:
+              - {key: app, operator: In, values: [diagnostic, gateway]}
+      ports:
+        - {protocol: TCP, port: 8080}
